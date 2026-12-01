@@ -99,7 +99,7 @@
 \title{\textbf{G09/G16 MATLAB Toolbox}\\[4pt]
        \large A parsing and visualisation toolbox for Gaussian~09/16 output files}
 \author{Sebastiano Trusso \\ CNR -- Istituto per i Processi Chimico-Fisici (IPCF), Messina, Italy}
-\date{Version 1.1 --- 2026}
+\date{Version 1.2 --- 2026}
 
 % =============================================================================
 \begin{document}
@@ -2589,6 +2589,7 @@ hp.beta_dyn(1).beta_vec    % |beta| at that frequency
 
 % -----------------------------------------------------------------------------
 \subsection{G16\_tddft}
+\label{ssub:g16tddft}
 
 \begin{lstlisting}
 td = G16_tddft(filename)
@@ -2756,6 +2757,108 @@ Requires \code{G16\_td\_plot.m} on the path. The orbital energies are the
 ground-state $\alpha$ eigenvalues printed after the last
 \code{Population analysis using the SCF density} of the selected job.
 Export the whole figure (\code{gcf}), not \code{gca}, to keep the legend.
+\end{tbnote}
+
+% -----------------------------------------------------------------------------
+\subsection{G16\_scan\_excited}
+\label{ssub:scanexcited}
+
+\begin{lstlisting}
+sc = G16_scan_excited(files, atoms)
+sc = G16_scan_excited('scan_CNNC_*.log', [4 7 8 9], 'Sort', 'descend', ...
+                      'SaveAs', 'scan_CNNC_td.mat')
+\end{lstlisting}
+
+Phase 1 of 2 (reading): reads TD-DFT excited states along a scan of a
+geometric coordinate, one Gaussian~16 output file per point (typically
+\code{Opt=ModRedundant} followed by a \code{--Link1--}
+\code{TD=(NStates=N) Geom=AllCheck} job, the same file layout
+\code{G16\_scan\_profile} (\S\ref{sec:scanprofile}) reads for the ground
+state). On the last geometry of each file it measures \code{atoms}
+(distance/angle/dihedral, as in \code{G16\_scan\_profile}), and takes the
+last SCF energy (S$_0$) and \emph{every} excited state found (via
+\code{G16\_tddft}, \S\ref{ssub:g16tddft}): energy, wavelength, oscillator
+strength and multiplicity label, packed into $N_\text{points}\times
+N_\text{states}$ arrays (state index = column, so S1/S2/\dots can be
+compared across points even where the orbital character changes). The
+struct is returned (and optionally saved); \code{G16\_plot\_scan\_excited}
+turns it into a figure without reading the output files again.
+
+\begin{argtable}{Option}{Default}{Description}{2.6cm}{2.4cm}{X}
+\code{'MaxStates'} & all      & Maximum number of excited-state columns stored \\
+\code{'Absolute'}  & \code{true} & Dihedral as $|\phi|$ in 0--180\textdegree{} \\
+\code{'Sort'}      & \code{'none'} & \code{'none'} (file order) \textbar{} \code{'ascend'} \textbar{} \code{'descend'} (by coordinate) \\
+\code{'SaveAs'}    & \code{''}   & \code{.mat} file (variable \code{sc}) \\
+\code{'Verbose'}   & \code{true} & Print a table of S1/S2 per point \\
+\code{'plot'}      & \code{false}& Shortcut for \code{G16\_plot\_scan\_excited(sc)} \\
+\end{argtable}
+
+\begin{argtabletwo}{Field}{Description}{3.2cm}{X}
+\code{.coord}, \code{.coordType}, \code{.coordLabel}, \code{.atoms}, \code{.absolute} & As in \code{G16\_scan\_profile} \\
+\code{.E\_SCF}, \code{.method} & Ground-state SCF energy (Hartree); method string, per point \\
+\code{.nstates} & Number of state columns stored ($K$) \\
+\code{.eV}, \code{.nm}, \code{.f} & $[N\times K]$ excitation energy, wavelength, oscillator strength (\code{NaN} where a state is missing) \\
+\code{.label} & $[N\times K]$ cell array of state labels (e.g.\ \code{'Singlet-B'}) \\
+\code{.files}, \code{.created} & \\
+\end{argtabletwo}
+
+\begin{tbnote}
+States are stored by \emph{index} (S1, S2, \dots), not by character: where
+two states cross along the scan, a given column's character can change --
+check \code{.label} and, near crossings, the orbital contributions with
+\code{G16\_tddft} directly. Where the ground-state reference is unstable
+(e.g.\ flagged by a \code{Stable} job elsewhere in the study), the TD-DFT
+energies at that point are unreliable. No G09 equivalent: like
+\code{G16\_tddft} itself, this requires Gaussian~16 TD-DFT output.
+\end{tbnote}
+
+% -----------------------------------------------------------------------------
+\subsection{G16\_plot\_scan\_excited}
+
+\begin{lstlisting}
+h = G16_plot_scan_excited(sc)
+h = G16_plot_scan_excited('scan_CNNC_td.mat', 'States', 1:3, ...
+                          'Mode', 'excitation', 'SaveAs', 'scan_exc.pdf')
+\end{lstlisting}
+
+Phase 2 of 2 (plotting): draws the excited states read by
+\code{G16\_scan\_excited} against the scan coordinate, in one of three
+\code{'Mode'}s -- \code{'potential'} (default: S$_0$ and every selected
+S$_n$ curve, $E(S_n)=E(S_0)+\omega_n$, relative to \code{'Reference'}),
+\code{'excitation'} (vertical excitation energies $\omega_n$ alone) or
+\code{'wavelength'} ($1239.84/\omega_n$ in nm) -- with an optional lower
+panel of oscillator strengths (\code{'ShowF'}) and marker size scaled by
+$f$ in the upper panel (\code{'FScale'}), the same way \code{'ShowS2'}
+works in \code{G16\_plot\_scan\_profile}.
+
+\begin{argtable}{Option}{Default}{Description}{2.6cm}{2.4cm}{X}
+\code{'States'}   & \code{[1 2]} & Excited states to plot (unavailable ones warn and are dropped) \\
+\code{'Mode'}     & \code{'potential'} & \code{'potential'} \textbar{} \code{'excitation'} \textbar{} \code{'wavelength'} \\
+\code{'Units'}    & \code{'eV'}  & Potential-mode energy units: \code{'eV'} \textbar{} \code{'kcal/mol'} \textbar{} \code{'kJ/mol'} \\
+\code{'Reference'}& \code{'min'} & Zero of the potential curves: \code{'min'} \textbar{} \code{'first'} \textbar{} \code{'last'} \textbar{} point index \\
+\code{'ShowF'}    & \code{true}  & Lower panel with oscillator strengths \\
+\code{'FScale'}   & \code{false} & Marker area $\propto f$ in the upper panel \\
+\code{'Shade'}, \code{'ShadeLabel'} & -- & As in \code{G16\_plot\_scan\_profile}; default label \code{'unstable closed-shell reference'} once \code{'Shade'} is set \\
+\end{argtable}
+
+\begin{argtabletwo}{Field}{Description}{3.2cm}{X}
+\code{.fig}, \code{.ax}, \code{.axF} & Figure; upper (states) and lower (oscillator strength, if \code{'ShowF'}) axes \\
+\code{.lines}, \code{.linesF}, \code{.shade}, \code{.legend} & Graphics handles \\
+\end{argtabletwo}
+
+\begin{lstlisting}
+sc = G16_scan_excited('scan_CNNC_*.log', [4 7 8 9], 'Sort', 'descend', ...
+                      'SaveAs', 'scan_CNNC_td.mat', 'Verbose', false);
+G16_plot_scan_excited(sc, 'Shade', [60 120], 'XLabel', 'dihedral (CNNC)/deg', ...
+                      'SaveAs', 'scan_exc.pdf');
+\end{lstlisting}
+
+\begin{tbnote}
+Verified against the CNNC-scan data of the azobenzene case study used
+throughout this section: at CNNC~=~90\textdegree{} (near the closed-shell
+instability), S1~=~0.447~eV, $f$~=~0.0188; at CNNC~=~180\textdegree{}
+(trans minimum), S1~=~2.552~eV -- matching the independently tabulated
+results exactly.
 \end{tbnote}
 
 \newpage
@@ -3101,6 +3204,153 @@ G09_list();
 T = G16_list();
 T(contains(T.Description, 'dipole', 'IgnoreCase', true), :)
 \end{lstlisting}
+
+\newpage
+
+% =============================================================================
+\section{Potential energy scans}
+\label{sec:scanprofile}
+% =============================================================================
+
+Reads a relaxed/constrained scan supplied as \emph{one Gaussian output file
+per point} (e.g.\ a series of \code{Opt=ModRedundant} jobs, each freezing
+the scanned coordinate at a different value) -- the common way a scan of
+this kind is delivered when the points were not all kept in a single
+\code{--Link1--} chain. Reading (\code{scan\_profile}) and plotting
+(\code{plot\_scan\_profile}) are deliberately separate, as elsewhere in
+this toolbox (c.f.\ \code{G16\_tddft}/\code{G16\_td\_plot}): the struct is
+saved once and the figure can be restyled, re-referenced or converted to
+other units any number of times without re-reading the output files.
+\code{G16\_scan\_excited} (\S\ref{ssub:scanexcited}) reads TD-DFT excited
+states from the same kind of file series, for the UV-Vis side of a scan.
+
+\subsection{G09\_scan\_profile / G16\_scan\_profile}
+
+\begin{lstlisting}
+scan = G16_scan_profile(files, atoms)
+scan = G16_scan_profile('scan_CNNC_*.log', [4 7 8 9], 'Units', 'kcal/mol', ...
+                        'Reference', 'first', 'Sort', 'descend', ...
+                        'Overlay', {'stability/stab_*.log', 'uopt/uopt_*.log'}, ...
+                        'SaveAs', 'scan_CNNC.mat')
+\end{lstlisting}
+
+Phase 1 of 2 (reading). \code{files} is a wildcard pattern, a folder (every
+\code{.log}/\code{.out} in it), or a cell array of file names. On the
+\emph{last} geometry of every file it measures the coordinate defined by
+\code{atoms} -- bond length (2 indices), bond angle (3) or dihedral (4),
+1-based Gaussian numbering -- and takes the last SCF energy and
+$\langle S^2\rangle$. One or more \code{'Overlay'} series (e.g.\
+broken-symmetry unrestricted energies at the same, or a subset of the
+same, points) can be read at once, sharing the main series' atoms and
+energy reference.
+
+\begin{argtable}{Option}{Default}{Description}{2.6cm}{2.4cm}{X}
+\code{'Overlay'}, \code{'OverlayLabels'} & \code{\{\}} & Additional series (pattern/folder, or cell array of them); labels default to method + folder name \\
+\code{'Units'}     & \code{'kJ/mol'} & Units of \code{.dE}: \code{'kJ/mol'} \textbar{} \code{'kcal/mol'} \textbar{} \code{'eV'} \textbar{} \code{'cm-1'} \textbar{} \code{'Hartree'} \\
+\code{'Reference'} & \code{'min'}  & Zero of \code{.dE}: \code{'min'} \textbar{} \code{'first'} \textbar{} \code{'last'} \textbar{} point index \textbar{} \code{\{'Hartree', E0\}} \\
+\code{'Absolute'}  & \code{true}   & Dihedral as $|\phi|$ in 0--180\textdegree{}; \code{false} = signed, $-180$ to $180$ \\
+\code{'Sort'}      & \code{'none'} & \code{'none'} (file order) \textbar{} \code{'ascend'} \textbar{} \code{'descend'} (by coordinate) \\
+\code{'SaveAs'}    & \code{''}    & \code{.mat} file (variable \code{scan}) \\
+\code{'Verbose'}   & \code{true}  & Print the table \\
+\code{'plot'}      & \code{false} & Shortcut for \code{G16\_plot\_scan\_profile(scan)} \\
+\end{argtable}
+
+\begin{argtabletwo}{Field}{Description}{3.2cm}{X}
+\code{.coord}, \code{.coordType}, \code{.coordLabel}, \code{.atoms} & Coordinate value, \code{'distance'}/\code{'angle'}/\code{'dihedral'}, default axis label, atom indices used \\
+\code{.E\_SCF}, \code{.E\_ref}, \code{.dE}, \code{.units} & SCF energy (Hartree), reference energy, relative energy in \code{.units} \\
+\code{.S2} & $\langle S^2\rangle$ before annihilation (0 for restricted closed-shell, \code{NaN} if unavailable) \\
+\code{.method}, \code{.files} & Method string, file name, per point \\
+\code{.iMin}, \code{.iMax} & Index of the minimum/maximum energy point \\
+\code{.overlay} & Struct array, one per overlay series: \code{.coord}, \code{.E\_SCF}, \code{.dE}, \code{.S2}, \code{.method}, \code{.files}, \code{.label} \\
+\code{.created}, \code{.table} & Timestamp; the main series as a \code{table} (if available) \\
+\end{argtabletwo}
+
+\begin{tbnote}
+The last geometry and the last \code{SCF Done} of each file are used; for
+\code{Opt} + \code{--Link1--} jobs (e.g.\ a TD-DFT second job with
+\code{Geom=AllCheck}) both coincide with those of the optimization. For a
+file with several optimizations in it (e.g.\ \code{Opt=ModRedundant} with
+a scan \code{S} keyword, all points in one log) use
+\code{G16\_structure}/\code{G16\_energy} with their \code{'step'} option
+instead, or split the file first. Files without \code{Normal termination}
+are flagged with a warning and kept in the output.
+\end{tbnote}
+
+\subsection{G09\_plot\_scan\_profile / G16\_plot\_scan\_profile}
+
+\begin{lstlisting}
+h = G16_plot_scan_profile(scan)
+h = G16_plot_scan_profile('scan_CNNC.mat', 'Units', 'kJ/mol', ...
+                          'Shade', [60 120], 'ShadeLabel', 'RHF->UHF instability', ...
+                          'SaveAs', 'scan.pdf')
+\end{lstlisting}
+
+Phase 2 of 2 (plotting). Draws the relative SCF energy against the scan
+coordinate, with every selected overlay series, from the struct or the
+\code{.mat} file saved by \code{scan\_profile} -- the output files are
+never read again, so units, reference, labels and style can all be
+changed freely.
+
+\begin{argtable}{Option}{Default}{Description}{2.6cm}{2.4cm}{X}
+\code{'Units'}, \code{'Reference'} & stored & As in \code{scan\_profile}; \code{'Reference','stored'} keeps the struct's own zero \\
+\code{'Overlay'}   & \code{true} & \code{true}/\code{false} (all/none) or the 1-based indices of the overlay series to show \\
+\code{'MarkMax'}   & \code{true} & Star on the highest point of the main series \\
+\code{'ShowS2'}    & \code{false}& Annotate overlay points with $\langle S^2\rangle$ \\
+\code{'Shade'}, \code{'ShadeLabel'} & -- & Interval to shade (e.g.\ an unstable region) and its label \\
+\code{'XLabel'}, \code{'YLabel'}, \code{'Title'}, \code{'XLim'}, \code{'YLim'}, \code{'Labels'}, \code{'Colors'}, \code{'Markers'} & -- & Appearance \\
+\code{'Axes'}      & new fig.\ & Existing axes to draw into \\
+\code{'SaveAs'}, \code{'Resolution'} & -- & Figure export (\code{.pdf}/\code{.png}/\code{.eps}/\code{.svg}/\code{.fig}) \\
+\end{argtable}
+
+\begin{argtabletwo}{Field}{Description}{3.2cm}{X}
+\code{.fig}, \code{.ax} & Figure, axes \\
+\code{.main}, \code{.overlay}, \code{.max}, \code{.shade}, \code{.legend} & Graphics handles \\
+\end{argtabletwo}
+
+\begin{lstlisting}
+scan = G16_scan_profile('scan_CNNC_*.log', [4 7 8 9], 'Units', 'kcal/mol', ...
+       'Overlay', {'stability/stab_*.log', 'uopt/uopt_*.log'}, ...
+       'SaveAs', 'scan_CNNC.mat', 'Verbose', false);
+G16_plot_scan_profile(scan, 'XLabel', 'dihedral (CNNC)/deg', ...
+       'Shade', [60 120], 'ShadeLabel', 'RHF \rightarrow UHF instability');
+\end{lstlisting}
+
+\begin{tbnote}
+No differences between the G09 and G16 versions beyond the function/error
+prefix: a relaxed/constrained scan read one file per point is the same
+problem regardless of which Gaussian version produced the files.
+\end{tbnote}
+
+\subsection{Python port (\code{g16\_scan\_profile} / \code{g16\_plot\_scan\_profile})}
+
+As with au2SI (\S\ref{sec:gutil-au2si-python}), this port is folded
+directly into the \code{G16parser} package rather than kept as a separate
+companion.
+
+\begin{lstlisting}
+import G16parser as g16
+
+scan = g16.g16_scan_profile('scan_CNNC_*.log', [4, 7, 8, 9], units='kcal/mol',
+                            reference='first', sort='descend',
+                            overlay=['stability/stab_*.log', 'uopt/uopt_*.log'],
+                            save_as='scan_CNNC.json')
+g16.g16_plot_scan_profile(scan, xlabel='dihedral (CNNC)/deg',
+                          shade=(60, 120), shade_label='unstable', save_as='scan.pdf')
+\end{lstlisting}
+
+\begin{argtabletwo}{Function}{Signature}{3.4cm}{X}
+\code{g16\_scan\_profile} & \code{g16\_scan\_profile(files, atoms, overlay=(), overlay\_labels=(), units='kJ/mol', reference='min', absolute=True, sort='none', save\_as='', verbose=True, plot=False)} \\
+\code{g16\_plot\_scan\_profile} & \code{g16\_plot\_scan\_profile(scan, units=None, reference='stored', overlay=True, mark\_max=True, show\_s2=False, labels=(), xlabel=None, ylabel='', title='', xlim=None, ylim=None, shade=None, shade\_label='', colors=None, markers=None, linewidth=1.5, markersize=6, fontsize=12, legend=True, legend\_location='best', ax=None, save\_as='', dpi=600)} \\
+\end{argtabletwo}
+
+\begin{tbnote}
+Same field names as the MATLAB struct, as a \code{Struct} (attribute
+access, e.g.\ \code{scan.coord}); saved/loaded as \code{.json} instead of
+\code{.mat} (portable and human-readable). A 5-case \code{pytest} suite
+(\code{tests/test\_scan\_profile.py}) covers coordinate/energy/$S^2$
+reading, units and reference handling, the three coordinate types, the
+missing-termination warning, and the save/load/plot round trip.
+\end{tbnote}
 
 \newpage
 

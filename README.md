@@ -90,6 +90,8 @@ installed on your machine (returns a `table`, filterable by description).
 | `tddft` *(G16 only)* | TD-DFT excited states |
 | `td_plot` *(G16 only)* | TD-DFT/CIS excited states with dominant orbital excitations (H/L labels), job selection in `--Link1--` chains, singlet/triplet separation, stick + Gaussian-broadened spectrum |
 | `td_levels` *(G16 only)* | Kohn–Sham orbital-level diagram with arrows for the dominant excitations of selected states (companion to `td_plot`) |
+| `scan_profile` | Reads a relaxed/constrained scan (one output file per point): coordinate (bond, angle or dihedral), SCF energy and `<S^2>`, with optional overlay series (e.g. broken-symmetry energies). Companion `plot_scan_profile` redraws the profile from the saved struct/file without re-reading the outputs. Also available from Python (`g16_scan_profile`/`g16_plot_scan_profile`) |
+| `scan_excited` *(G16 only)* | Reads TD-DFT excited states (energy, wavelength, oscillator strength) along the same kind of scan, one file per point. Companion `plot_scan_excited` draws S0/Sn potential curves, vertical excitations or wavelengths, with an oscillator-strength panel |
 | `split_link1_log` *(shared, no G09_/G16_ prefix; MATLAB R2019b+ required)* | Splits a `--Link1--` chained log into one log per job, named from `%chk` or from a field value in the title |
 
 ### Visualisation
