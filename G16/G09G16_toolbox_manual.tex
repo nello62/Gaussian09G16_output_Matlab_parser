@@ -99,7 +99,7 @@
 \title{\textbf{G09/G16 MATLAB Toolbox}\\[4pt]
        \large A parsing and visualisation toolbox for Gaussian~09/16 output files}
 \author{Sebastiano Trusso \\ CNR -- Istituto per i Processi Chimico-Fisici (IPCF), Messina, Italy}
-\date{Version 1.2 --- 2026}
+\date{Version 1.3 --- 2026}
 
 % =============================================================================
 \begin{document}
@@ -2859,6 +2859,80 @@ throughout this section: at CNNC~=~90\textdegree{} (near the closed-shell
 instability), S1~=~0.447~eV, $f$~=~0.0188; at CNNC~=~180\textdegree{}
 (trans minimum), S1~=~2.552~eV -- matching the independently tabulated
 results exactly.
+\end{tbnote}
+
+% -----------------------------------------------------------------------------
+\subsection{G16\_irc\_read}
+\label{ssub:ircread}
+
+\begin{lstlisting}
+I = G16_irc_read(filename)
+I = G16_irc_read('TS_IRC.log', 'plot', true)
+\end{lstlisting}
+
+Reads an IRC (intrinsic reaction coordinate) calculation point by point
+from a \emph{single} output file, as opposed to \code{G16\_scan\_profile}
+(\S\ref{sec:scanprofile}) which reads a relaxed scan spread across one
+file per point. Gaussian prints an IRC as a TS point (\code{Point Number:
+0}) followed by every successfully integrated point on the reverse
+and/or forward branch; this function collects them in the natural
+chemical order -- reverse (farthest first) $\to$ TS $\to$ forward -- with
+a signed reaction coordinate (negative on the reverse side, zero at the
+TS) and the energy relative to the TS. It works equally on a job that
+only ran one branch (e.g.\ \code{IRC=(Reverse)}), on an IRC that is one
+job of a \code{--Link1--} chain (e.g.\ TS optimisation + Freq + IRC, read
+with \code{'job','auto'}), and on a job that stopped before finishing
+(every point Gaussian actually completed is still returned, with
+\code{.completed} set to \code{false}).
+
+The TS geometry is read from whichever of three places Gaussian printed
+it -- a preceding \code{Input}/\code{Standard orientation} block, or (for
+an IRC started with \code{Geom=Check Guess=Read} from a separate TS job)
+the \code{"Structure from the checkpoint file"} echo, in either of its
+two column layouts (comma-separated, from a redundant-internal/Z-matrix
+chk, or plain whitespace-separated, from a Cartesian-only chk) -- and its
+energy from \code{Energy From Chk} if present, otherwise the last SCF
+energy before the TS marker. Each subsequent point's energy is the HPC
+corrector's \code{Corrected End Point Energy} where the integration
+scheme used one (DWI-interpolated, more accurate), otherwise the SCF
+energy computed at that point.
+
+\begin{argtable}{Option}{Default}{Description}{2.6cm}{2.4cm}{X}
+\code{'job'}   & \code{'auto'} & Which job of a \code{--Link1--} chain to read (1-based); \code{'auto'} takes the first one containing an IRC \\
+\code{'plot'}  & \code{false}  & Plot $\Delta E$ (kcal/mol, relative to the TS) versus the reaction coordinate \\
+\code{'Lines'} & \code{\{\}}   & Pre-read file lines (see \code{G16\_read\_all}) \\
+\end{argtable}
+
+\begin{argtabletwo}{Field}{Description}{3.2cm}{X}
+\code{.rxcoord} & $[N_\text{pts}\times1]$ signed reaction coordinate ($\sqrt{\text{amu}}\cdot$bohr) \\
+\code{.E}, \code{.dE\_kcal}, \code{.dE\_kJ} & Energy (Hartree); energy relative to the TS (kcal/mol, kJ/mol) \\
+\code{.E\_source} & Cell: \code{'chk'} \textbar{} \code{'scf'} \textbar{} \code{'hpc\_corrected'} per point \\
+\code{.direction}, \code{.point} & Cell \code{'REVERSE'}\textbar{}\code{'TS'}\textbar{}\code{'FORWARD'}; Gaussian's point number on its branch \\
+\code{.i\_ts}, \code{.n\_forward}, \code{.n\_reverse} & Index of the TS; points completed on each branch \\
+\code{.mol} & Struct array, one per point, compatible with \code{G16\_get\_bond\_length}/\code{G16\_get\_angle}/\code{G16\_get\_dihedral}/\code{G16\_draw\_molecule} \\
+\code{.xyz}, \code{.symbols}, \code{.Z}, \code{.Natoms} & $[N_\text{atoms}\times3\times N_\text{pts}]$ coordinates (\AA); element data \\
+\code{.max\_points}, \code{.step\_size}, \code{.scheme} & MaxPoints per path requested; step size; integration scheme (HPC, LQA, \dots) \\
+\code{.completed}, \code{.status} & Whether the job ended with Normal termination; termination message \\
+\end{argtabletwo}
+
+\begin{lstlisting}
+I = G16_irc_read('TS_rotation_rev.log', 'plot', true);
+[~, phi] = G16_get_dihedral(I.mol(1), [6 7 8 9]);   % geometry at the far reverse end
+\end{lstlisting}
+
+\begin{tbnote}
+Verified against a real Gaussian~16 IRC from the azobenzene case study
+used throughout this section: a 56-point reverse-only run (TS read from
+an \code{Input orientation} block, Normal termination) and a 36-point
+forward-only run that stopped with an HPC corrector error (TS read from
+the checkpoint echo via \code{Energy From Chk}), both correctly returning
+every completed point with the TS as the energy maximum. No G09
+equivalent is provided: the two real logs available to verify this
+function against are both Gaussian~16, and the IRC module's text output
+has enough small formatting differences across Gaussian versions
+(confirmed here already between the Z-matrix and Cartesian checkpoint
+echoes within G16 itself) that a port without a real G09 IRC log to check
+it against would not be verified correctness, only a guess.
 \end{tbnote}
 
 \newpage
