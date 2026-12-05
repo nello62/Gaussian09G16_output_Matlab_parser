@@ -27,6 +27,26 @@ def test_fchk_read_compat_structs(sample_fchk):
         assert len(data.nm.IR) == data.nm.Nmodes
 
 
+def test_fchk_read_post_hf(sample_fchk, tmp_path):
+    """Inserts synthetic 'MP2 Energy'/'Cluster Energy' scalar sections (in
+    the real .fchk fixed-column format) into a real .fchk fixture, and
+    checks that ground_energy correctly falls back through them instead of
+    reporting total_energy (the excited-state energy for TD/CIS/EOM jobs,
+    unaffected here, but always the *state of interest* rather than the
+    ground state)."""
+    lines = open(sample_fchk).readlines()
+    idx = next(i for i, ln in enumerate(lines) if ln.startswith("Total Energy"))
+    lines.insert(idx + 1, "MP2 Energy                                 R     -8.357000000000000E+02\n")
+    lines.insert(idx + 2, "Cluster Energy                             R     -8.359000000000000E+02\n")
+    f = tmp_path / "post_hf.fchk"
+    f.write_text("".join(lines))
+
+    data = g16.g16_fchk_read(str(f), verbose=False)
+    assert data.MP2_energy == -835.7
+    assert data.CC_energy == -835.9
+    assert data.ground_energy == -835.9 and data.ground_method == "CC"
+
+
 def test_fchk_read_draw_molecule_compatible(sample_fchk):
     data = g16.g16_fchk_read(sample_fchk, verbose=False)
     ax = g16.g16_draw_molecule(data.mol)

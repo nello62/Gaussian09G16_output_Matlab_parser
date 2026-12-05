@@ -4,6 +4,14 @@ import re
 from ._common import Struct, read_lines, HARTREE_TO_KJMOL
 
 _SCF_RE = re.compile(r"SCF Done:\s+E\((\S+)\)\s*=\s*(-?[\d.]+)")
+_CC_THEORY_RE = re.compile(r"Coupled Cluster theory")
+_QCI_THEORY_RE = re.compile(r"Quadratic Configuration Interaction")
+_MP2_RE = re.compile(r"EUMP2\s*=\s*([-\d.DdEe+]+)")
+_MP3_RE = re.compile(r"EUMP3\s*=\s*([-\d.DdEe+]+)")
+_MP4_RE = re.compile(r"UMP4\((D|DQ|SDQ|SDTQ)\)\s*=\s*([-\d.DdEe+]+)")
+_CC_CORR_RE = re.compile(r"Wavefunction amplitudes converged\.\s+E\(Corr\)\s*=\s*([-\d.]+)")
+_CCSD_T_RE = re.compile(r"^\s*CCSD\(T\)\s*=\s*([-\d.DdEe+]+)")
+_QCISD_T_RE = re.compile(r"^\s*QCISD\(T\)\s*=\s*([-\d.DdEe+]+)")
 _TEMP_P_RE = re.compile(r"Temperature\s+([\d.]+)\s+Kelvin\.\s+Pressure\s+([\d.]+)")
 _ZPE_KJ_RE = re.compile(r"Zero-point vibrational energy\s+([\d.]+)\s+\(Joules")
 _ZPE_CORR_RE = re.compile(r"Zero-point correction=\s+(-?[\d.]+)")
@@ -31,19 +39,25 @@ def g16_energy(filename, step="last", lines=None):
     Returns
     -------
     en : Struct — see G16_energy.m for the full field list (SCF, method,
-        ZPE_corr, U_corr, H_corr, G_corr, E0, U, H, G, ZPE_kJ, T, P,
-        has_thermo, S_JmolK, SCF_kJ, G_kJ, H_kJ, filename). For opt-only
-        jobs (no freq) has_thermo is False and the thermo fields are NaN.
+        MP2, MP3, MP4D, MP4DQ, MP4SDQ, MP4SDTQ, CCSD, CCSD_T, QCISD,
+        QCISD_T, E_elec, E_elec_method, ZPE_corr, U_corr, H_corr, G_corr,
+        E0, U, H, G, ZPE_kJ, T, P, has_thermo, S_JmolK, SCF_kJ, G_kJ,
+        H_kJ, filename). For opt-only jobs (no freq) has_thermo is False
+        and the thermo fields are NaN. Post-HF fields (MP2...QCISD_T) are
+        NaN when absent; E_elec is the best ground-state electronic
+        energy available for the selected step (CCSD(T) > QCISD(T) >
+        CCSD > QCISD > MP4 > MP3 > MP2 > SCF).
     """
     if lines is None:
         lines = read_lines(filename)
 
-    scf_vals, scf_methods = [], []
-    for ln in lines:
+    scf_vals, scf_methods, scf_lines = [], [], []
+    for k, ln in enumerate(lines):
         m = _SCF_RE.search(ln)
         if m:
             scf_methods.append(m.group(1))
             scf_vals.append(float(m.group(2)))
+            scf_lines.append(k)
 
     if not scf_vals:
         raise ValueError(f'g16_energy: no "SCF Done" line found in {filename}')
@@ -63,6 +77,67 @@ def g16_energy(filename, step="last", lines=None):
 
     SCF = scf_vals[si - 1]
     method = scf_methods[si - 1]
+
+    # -------------------------------------------------------------------
+    # Post-HF energies (MP2/MP3/MP4, CCSD, CCSD(T), QCISD, QCISD(T))
+    # -------------------------------------------------------------------
+    # Searched between the selected SCF Done and the next one, so that
+    # each step of a multi-step (--Link1--) file gets its own values.
+    k_start = scf_lines[si - 1]
+    k_end = scf_lines[si] if si < n_scf else len(lines)
+
+    def dnum(s):
+        return float(s.replace("D", "E").replace("d", "e"))
+
+    MP2 = MP3 = MP4D = MP4DQ = MP4SDQ = MP4SDTQ = math.nan
+    CCSD = CCSD_T = QCISD = QCISD_T = math.nan
+    cc_kind = "CCSD"
+    for ln in lines[k_start:k_end]:
+        if _CC_THEORY_RE.search(ln):
+            cc_kind = "CCSD"
+            continue
+        if _QCI_THEORY_RE.search(ln):
+            cc_kind = "QCISD"
+            continue
+
+        m = _MP2_RE.search(ln)
+        if m:
+            MP2 = dnum(m.group(1)); continue
+        m = _MP3_RE.search(ln)
+        if m:
+            MP3 = dnum(m.group(1)); continue
+        m = _MP4_RE.search(ln)
+        if m:
+            kind, val = m.group(1), dnum(m.group(2))
+            if kind == "D":
+                MP4D = val
+            elif kind == "DQ":
+                MP4DQ = val
+            elif kind == "SDQ":
+                MP4SDQ = val
+            elif kind == "SDTQ":
+                MP4SDTQ = val
+            continue
+        m = _CC_CORR_RE.search(ln)
+        if m:
+            if cc_kind == "QCISD":
+                QCISD = float(m.group(1))
+            else:
+                CCSD = float(m.group(1))
+            continue
+        m = _CCSD_T_RE.match(ln)
+        if m:
+            CCSD_T = dnum(m.group(1)); continue
+        m = _QCISD_T_RE.match(ln)
+        if m:
+            QCISD_T = dnum(m.group(1)); continue
+
+    # Best electronic energy of the ground state for this step
+    best = [
+        ("CCSD(T)", CCSD_T), ("QCISD(T)", QCISD_T), ("CCSD", CCSD), ("QCISD", QCISD),
+        ("MP4SDTQ", MP4SDTQ), ("MP4SDQ", MP4SDQ), ("MP3", MP3), ("MP2", MP2), ("SCF", SCF),
+    ]
+    E_elec_method, E_elec = next((name, val) for name, val in best if not math.isnan(val))
 
     ZPE_corr = U_corr = H_corr = G_corr = math.nan
     E0 = U_tot = H_tot = G_tot = math.nan
@@ -110,6 +185,9 @@ def g16_energy(filename, step="last", lines=None):
 
     en = Struct(
         SCF=SCF, method=method,
+        MP2=MP2, MP3=MP3, MP4D=MP4D, MP4DQ=MP4DQ, MP4SDQ=MP4SDQ, MP4SDTQ=MP4SDTQ,
+        CCSD=CCSD, CCSD_T=CCSD_T, QCISD=QCISD, QCISD_T=QCISD_T,
+        E_elec=E_elec, E_elec_method=E_elec_method,
         ZPE_corr=ZPE_corr, U_corr=U_corr, H_corr=H_corr, G_corr=G_corr,
         E0=E0, U=U_tot, H=H_tot, G=G_tot,
         ZPE_kJ=ZPE_kJ, T=T, P=P_atm, has_thermo=has_thermo,
@@ -123,6 +201,10 @@ def g16_energy(filename, step="last", lines=None):
     print(f"\n── g16_energy: {filename} ──")
     print(f"  Method : {en.method}")
     print(f"  SCF    : {en.SCF:+.8f}  Ha")
+    for name, val in (("MP2", MP2), ("MP3", MP3), ("MP4SDQ", MP4SDQ), ("MP4SDTQ", MP4SDTQ),
+                       ("QCISD", QCISD), ("QCISD(T)", QCISD_T), ("CCSD", CCSD), ("CCSD(T)", CCSD_T)):
+        if not math.isnan(val):
+            print(f"  {name:<7}: {val:+.8f}  Ha")
     if en.has_thermo:
         print(f"  ZPE    : {en.ZPE_corr:+.8f}  Ha   ({en.ZPE_kJ:.2f} kJ/mol)")
         print(f"  E0+ZPE : {en.E0:+.8f}  Ha")

@@ -99,7 +99,7 @@
 \title{\textbf{G09/G16 MATLAB Toolbox}\\[4pt]
        \large A parsing and visualisation toolbox for Gaussian~09/16 output files}
 \author{Sebastiano Trusso \\ CNR -- Istituto per i Processi Chimico-Fisici (IPCF), Messina, Italy}
-\date{Version 1.3 --- 2026}
+\date{Version 1.4 --- 2026}
 
 % =============================================================================
 \begin{document}
@@ -427,11 +427,21 @@ en = G09_energy(filename, 'step', 'last')
 en = G09_energy(filename, 'step', N)
 \end{lstlisting}
 
-Extracts SCF energy and thermochemistry data.
+Extracts SCF energy and thermochemistry data, plus (when present) the
+post-HF correlation energies MP2 through MP4, CCSD/CCSD(T) and
+QCISD/QCISD(T), searched between the selected \code{'step'}'s SCF~Done
+line and the next one, so \code{'step'} also selects the
+\code{--Link1--} job for a post-HF energy in a multi-step file.
 
 \begin{argtable}{Field}{Type}{Description}{3.0cm}{1.8cm}{X}
-\code{.SCF}        & double & SCF energy (Hartree) \\
+\code{.SCF}        & double & SCF energy (Hartree): HF or DFT reference; for post-HF jobs this is only the reference, see \code{.E\_elec} \\
 \code{.method}     & char   & Method string, e.g.\ \code{'RB3LYP'} \\
+\code{.MP2}, \code{.MP3} & double & M{\o}ller--Plesset MP2/MP3 energies (Hartree), \code{NaN} if absent \\
+\code{.MP4D}, \code{.MP4DQ}, \code{.MP4SDQ}, \code{.MP4SDTQ} & double & MP4 energies at each truncation level (Hartree), \code{NaN} if absent \\
+\code{.CCSD}, \code{.CCSD\_T} & double & CCSD and CCSD(T) ground-state energies (Hartree), \code{NaN} if absent \\
+\code{.QCISD}, \code{.QCISD\_T} & double & QCISD and QCISD(T) ground-state energies (Hartree), \code{NaN} if absent \\
+\code{.E\_elec}    & double & Best ground-state electronic energy of the selected step: CCSD(T)~$>$~QCISD(T)~$>$~CCSD~$>$~QCISD~$>$~MP4~$>$~MP3~$>$~MP2~$>$~SCF \\
+\code{.E\_elec\_method} & char & Which of the above \code{.E\_elec} is, e.g.\ \code{'CCSD'} \\
 \code{.ZPE\_corr}  & double & Zero-point correction (Hartree) \\
 \code{.U\_corr}    & double & Thermal correction to energy (Hartree) \\
 \code{.H\_corr}    & double & Thermal correction to enthalpy (Hartree) \\
@@ -449,9 +459,18 @@ Extracts SCF energy and thermochemistry data.
 \end{argtable}
 
 \begin{argtable}{Option}{Default}{Description}{2.6cm}{2.4cm}{X}
-\code{'step'}  & \code{'last'} & Which SCF block to extract: \code{'last'}, \code{'first'}, or integer $N$ \\
+\code{'step'}  & \code{'last'} & Which SCF block to extract: \code{'last'}, \code{'first'}, or integer $N$ --- also selects the \code{--Link1--} job for the post-HF fields \\
 \code{'Lines'} & \code{\{\}}   & Pre-read file lines \\
 \end{argtable}
+
+\begin{tbnote}
+Verified against synthetic MP2/MP3/MP4(SDQ/SDTQ)/CCSD/CCSD(T) and
+QCISD/QCISD(T) blocks built from real Gaussian text patterns (including
+a two-step \code{--Link1--} file where step 1 is MP2-only and step 2 is
+QCISD(T), confirming \code{'step'} correctly isolates each job's
+post-HF energies), and cross-checked numerically identical between the
+MATLAB and Python (\code{g16\_energy}) implementations.
+\end{tbnote}
 
 % -----------------------------------------------------------------------------
 \subsection{G09\_charge\_mult / G16\_charge\_mult}
@@ -877,13 +896,29 @@ read any \code{.fchk} file, without needing the other one on the path too.
 \code{.Nbasis}, \code{.Nbasis\_indep} & Basis functions, independent basis functions \\
 \code{.symbols}, \code{.AN}, \code{.masses} & Atomic symbols, atomic numbers, real atomic masses (AMU) \\
 \code{.xyz}, \code{.xyz\_bohr} & Coordinates (\AA), coordinates (Bohr) \\
-\code{.SCF\_energy}, \code{.total\_energy}, \code{.virial\_ratio} & SCF energy, total energy (Hartree), virial ratio ($\approx 2$) \\
+\code{.SCF\_energy} & SCF energy (Hartree): HF or DFT reference \\
+\code{.total\_energy} & ``Total Energy'' (Hartree) = energy of the \emph{state of interest}. For excited-state jobs (TD, CIS, EOM-CCSD) this is the \textbf{excited} state selected by \code{Root=} (default S1), \textbf{not} the ground state --- use \code{.ground\_energy} \\
+\code{.virial\_ratio} & Virial ratio ($\approx 2$) \\
+\code{.MP2\_energy}, \code{.MP3\_energy}, \code{.MP4D\_energy}, \code{.MP4DQ\_energy}, \code{.MP4SDQ\_energy}, \code{.MP4SDTQ\_energy} & Post-HF MP$n$ energies (Hartree), \code{[]} if absent from the file \\
+\code{.CIS\_energy} & CIS energy of the state of interest, \code{[]} if absent \\
+\code{.CC\_energy} & Coupled-cluster/QCI ground-state energy (``Cluster Energy'', e.g.\ CCSD), \code{[]} if absent \\
+\code{.ground\_energy} & Best ground-state energy available: CC~$>$~MP4SDTQ~$>$~MP4SDQ~$>$~MP3~$>$~MP2~$>$~SCF \\
+\code{.ground\_method} & Which of the above \code{.ground\_energy} is (\code{'CC'}, \code{'MP4SDTQ'}, \ldots, \code{'SCF'}) \\
 \code{.alpha\_\discretionary{}{}{}orb\_\discretionary{}{}{}energies}, \code{.beta\_orb\_energies} & MO energies (Hartree); beta is \code{[]} if RHF \\
 \code{.alpha\_MO\_coeff} & Alpha MO coefficients (column-major) \\
 \code{.mulliken\_charges} & Mulliken charges (e) \\
 \code{.HOMO\_idx}, \code{.HOMO\_eV}, \code{.LUMO\_eV}, \code{.gap\_eV} & Frontier-orbital summary \\
 \code{.gradient}, \code{.rms\_force} & Cartesian gradient (Hartree/Bohr), RMS force \\
 \end{argtabletwo}
+
+\begin{tbnote}
+Post-HF support was verified by inserting synthetic \code{MP2 Energy}
+and \code{Cluster Energy} sections (in the real \code{.fchk} scalar
+format) into a real \code{.fchk} fixture, confirming \code{.ground\_energy}
+correctly falls back through MP2/CC when \code{.total\_energy} is the
+excited-state energy instead of the ground state, and that MATLAB and
+Python (\code{g16\_fchk\_read}) return identical values.
+\end{tbnote}
 
 \newpage
 
@@ -2594,17 +2629,24 @@ hp.beta_dyn(1).beta_vec    % |beta| at that frequency
 \begin{lstlisting}
 td = G16_tddft(filename)
 td = G16_tddft(filename, 'nstates', N)     % first N states only
+td = G16_tddft(filename, 'step', 2)        % only the 2nd --Link1-- job step
 td = G16_tddft(filename, 'plot', true)     % also generate UV-Vis plot
 td = G16_tddft(filename, 'FWHM_eV', 0.3)   % broadening FWHM (eV)
 \end{lstlisting}
 
-Extracts TD-DFT excited states and generates a Gaussian-broadened UV-Vis
-spectrum. For job selection in \code{--Link1--} chains, dominant-excitation
-labels and orbital-level diagrams see \code{G16\_td\_plot}
-(\S\ref{ssub:tdplot}) and \code{G16\_td\_levels} (\S\ref{ssub:tdlevels}).
+Extracts excited states (TD-DFT, CIS, or EOM-CCSD) and generates a
+Gaussian-broadened UV-Vis spectrum. Only the \emph{final} ``Excitation
+energies'' block of each job step is read: EOM-CCSD prints a CIS initial
+guess before the converged amplitudes, and a state-specific PCM
+(\code{ExternalIteration}) run prints one block per solvent iteration ---
+both are skipped automatically, keeping only the converged result. For
+dominant-excitation labels and orbital-level diagrams see
+\code{G16\_td\_plot} (\S\ref{ssub:tdplot}) and \code{G16\_td\_levels}
+(\S\ref{ssub:tdlevels}).
 
 \begin{argtable}{Option}{Default}{Description}{2.6cm}{2.4cm}{X}
 \code{'nstates'} & \code{Inf}  & Load only the first $N$ excited states \\
+\code{'step'}    & \code{'all'}& \code{'all'}, or an integer (or vector) restricting the states returned to one or more \code{--Link1--} job steps (see \code{.step}) \\
 \code{'plot'}    & \code{false}& Generate the UV-Vis plot \\
 \code{'FWHM\_eV'}& \code{0.30} & Gaussian broadening FWHM (eV) \\
 \end{argtable}
@@ -2613,7 +2655,9 @@ labels and orbital-level diagrams see \code{G16\_td\_plot}
 \code{.n}, \code{.mult} & State index; multiplicity label (e.g.\ \code{'Singlet-A'}, \code{'Triplet-B'}) \\
 \code{.eV}, \code{.nm}, \code{.f} & Excitation energy (eV), wavelength (nm), oscillator strength \\
 \code{.S2}, \code{.has\_S2} & $\langle S^2\rangle$ expectation value (0 for pure singlets), logical \\
-\code{.trans} & Cell array, one $[N_\text{contrib}\times3]$ matrix per state: columns \code{[MO\_from, MO\_to, coeff]} (\code{MO\_to}$<0$ denotes a de-excitation) \\
+\code{.trans} & Cell array, one matrix per state: columns \code{[MO\_from, MO\_to, coeff]} (\code{MO\_to}$<0$ denotes a de-excitation) for TD-DFT/CIS; for EOM-CCSD, the right-eigenvector alpha-singles amplitudes \code{[I, A, value]} \\
+\code{.step} & \code{--Link1--} job step each state belongs to \\
+\code{.is\_EOM} & \code{true} for states read from an EOM-CCSD amplitude table \\
 \code{.Nstates} & Total number of excited states loaded \\
 \code{.x\_nm}, \code{.eps\_cont} & Wavelength grid (100--1000~nm), Gaussian-broadened UV-Vis spectrum (arb.\ units) \\
 \code{.FWHM\_eV}, \code{.filename} & \\
@@ -2624,12 +2668,21 @@ td = G16_tddft('violacein_td.out');
 plot(td.x_nm, td.eps_cont)     % UV-Vis spectrum
 stem(td.nm, td.f)              % transition stem plot
 td.trans{2}                    % transitions contributing to the 2nd state
+
+td_eom = G16_tddft('eom_ccsd.log');
+td_eom.is_EOM                  % true for every state (right-eigenvector read)
 \end{lstlisting}
 
 \begin{tbnote}
-No G09 equivalent is provided: TD-DFT excited-state analysis and
-hyperpolarisability response properties in this toolbox are currently
-supported only for Gaussian~16 output files.
+No G09 equivalent is provided: TD-DFT/CIS/EOM-CCSD excited-state
+analysis and hyperpolarisability response properties in this toolbox
+are currently supported only for Gaussian~16 output files. The
+EOM-CCSD and multi-block/multi-step handling was verified against
+synthetic logs built from real Gaussian text patterns (a plain TD-DFT
+step, and a second step printing a CIS initial guess followed by the
+converged EOM-CCSD amplitude tables), confirming that only the final
+block of each step is kept and that MATLAB and Python
+(\code{g16\_tddft}) return numerically identical results.
 \end{tbnote}
 
 % -----------------------------------------------------------------------------

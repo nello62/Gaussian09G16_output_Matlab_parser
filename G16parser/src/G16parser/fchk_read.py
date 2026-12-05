@@ -96,7 +96,15 @@ def g16_fchk_read(filename, verbose=True):
     -------
     data : Struct with (among others) title, method, basis, Nat, charge,
         mult, Nelec, Nalpha, Nbeta, Nbasis, Nbasis_indep, symbols, AN,
-        masses, xyz (Angstrom), xyz_bohr, SCF_energy, total_energy,
+        masses, xyz (Angstrom), xyz_bohr, SCF_energy (HF/DFT reference),
+        total_energy ("Total Energy" = state of interest; for excited-
+        state jobs -- TD, CIS, EOM-CCSD -- this is the EXCITED state
+        selected by Root=, NOT the ground state, see ground_energy),
+        MP2_energy, MP3_energy, MP4D_energy, MP4DQ_energy, MP4SDQ_energy,
+        MP4SDTQ_energy, CIS_energy, CC_energy (coupled-cluster/QCI
+        ground-state energy, None if absent), ground_energy (best
+        ground-state energy available: CC > MP4SDTQ > MP4SDQ > MP3 >
+        MP2 > SCF), ground_method (which of those ground_energy is),
         virial_ratio, alpha_orb_energies, beta_orb_energies,
         alpha_MO_coeff, mulliken_charges, HOMO_idx, HOMO_eV, LUMO_eV,
         gap_eV, gradient, rms_force, force_const, dipole_au, dipole_D,
@@ -145,12 +153,38 @@ def g16_fchk_read(filename, verbose=True):
     virial = sec.read("Virial Ratio")
     rms_force = sec.read("RMS Force")
 
+    # Post-HF energies (only present for MP/CC/CIS jobs)
+    MP2_energy = sec.read("MP2 Energy")
+    MP3_energy = sec.read("MP3 Energy")
+    MP4D_energy = sec.read("MP4D Energy")
+    MP4DQ_energy = sec.read("MP4DQ Energy")
+    MP4SDQ_energy = sec.read("MP4SDQ Energy")
+    MP4SDTQ_energy = sec.read("MP4SDTQ Energy")
+    CIS_energy = sec.read("CIS Energy")
+    CC_energy = sec.read("Cluster Energy")
+
+    # Best ground-state energy: "Total Energy" is the excited state for
+    # TD/CIS/EOM jobs, so pick from the ground-state entries instead
+    gs_list = [
+        ("CC", CC_energy), ("MP4SDTQ", MP4SDTQ_energy), ("MP4SDQ", MP4SDQ_energy),
+        ("MP3", MP3_energy), ("MP2", MP2_energy), ("SCF", SCF_energy),
+    ]
+    ground_method, ground_energy = next(
+        ((name, val) for name, val in gs_list if val is not None), ("", None)
+    )
+
     if verbose:
         print(f"\n-- g16_fchk_read: {filename} --")
         print(f"  Title  : {title_line}")
         print(f"  Method : {method}  Basis: {basis}")
         print(f"  Nat={Nat}  Charge={charge:+d}  Mult={mult}  Nbasis={Nbasis}")
         print(f"  SCF Energy = {SCF_energy:.10f} Ha")
+        if ground_method != "SCF" and ground_energy is not None:
+            print(f"  {ground_method} Energy = {ground_energy:.10f} Ha  (ground state)")
+        if total_energy is not None and ground_energy is not None and \
+                abs(total_energy - ground_energy) > 1e-6:
+            print(f"  Total Energy = {total_energy:.10f} Ha  (state of interest, "
+                  f"{(total_energy - ground_energy) * 27.211386:+.4f} eV above ground)")
 
     # -------------------------------------------------------------------
     # Geometry
@@ -295,6 +329,10 @@ def g16_fchk_read(filename, verbose=True):
         symbols=symbols, AN=AN_vec, masses=masses, xyz=xyz_ang, xyz_bohr=xyz_bohr,
         SCF_energy=SCF_energy, total_energy=total_energy, virial_ratio=virial,
         rms_force=rms_force,
+        MP2_energy=MP2_energy, MP3_energy=MP3_energy, MP4D_energy=MP4D_energy,
+        MP4DQ_energy=MP4DQ_energy, MP4SDQ_energy=MP4SDQ_energy, MP4SDTQ_energy=MP4SDTQ_energy,
+        CIS_energy=CIS_energy, CC_energy=CC_energy,
+        ground_energy=ground_energy, ground_method=ground_method,
         alpha_orb_energies=alpha_orb, beta_orb_energies=beta_orb,
         alpha_MO_coeff=alpha_MO, mulliken_charges=mull_chg,
         HOMO_idx=HOMO_idx, HOMO_eV=HOMO_eV, LUMO_eV=LUMO_eV, gap_eV=gap_eV,

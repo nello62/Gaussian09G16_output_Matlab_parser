@@ -79,7 +79,7 @@ main [README](../README.md).
 |---|---|
 | `g16_read_input` | Reads a Gaussian **input** file (`.gjf`/`.com`/`.in`): link0 commands, route, title, charge/multiplicity, and starting geometry — output `Struct` is compatible with `g16_draw_molecule`/`g16_get_bond_length` |
 | `g16_structure` | Molecular geometry (symbols, xyz as np.ndarray, atom count) |
-| `g16_energy` | SCF energy and thermochemistry |
+| `g16_energy` | SCF energy and thermochemistry; also reads post-HF correlation energies (MP2-MP4, CCSD/CCSD(T), QCISD/QCISD(T)) when present, with the best available ground-state electronic energy in `E_elec` |
 | `g16_convergence` | Geometry-optimisation convergence criteria per step (`plot=True` for a matplotlib figure) |
 | `g16_charges` | Mulliken/APT atomic charges, optional dipole overlay and 3D plot |
 | `g16_dipole_polar` | Dipole moment and (static/dynamic) polarisability |
@@ -94,11 +94,11 @@ main [README](../README.md).
 | `g16_get_angle` | Bond angle i-j-k (degrees) table from a molecular structure |
 | `g16_get_dihedral` | Dihedral (torsion) angle i-j-k-l (degrees) table from a molecular structure |
 | `g16_nbo_bonds` | Bond order (single/double/triple) from an actual Gaussian NBO analysis (`pop=nbo`), by counting bonding (BD) natural bond orbitals per atom pair |
-| `g16_fchk_read` | Reads a Gaussian formatted checkpoint (`.fchk`) file — works on both G09 and G16 `.fchk` files, since the format does not depend on the Gaussian version |
+| `g16_fchk_read` | Reads a Gaussian formatted checkpoint (`.fchk`) file — works on both G09 and G16 `.fchk` files, since the format does not depend on the Gaussian version; also reads post-HF energies (MP2-MP4, CIS, coupled-cluster/QCI) when present, with the best available ground-state energy in `ground_energy` (`total_energy` is the *state of interest*, which for TD/CIS/EOM-CCSD jobs is an excited state, not the ground state) |
 | `g16_charges_fchk` | Visualises charges from a `g16_fchk_read` struct, without needing the corresponding `.log`/`.out` file |
 | `g16_gaussian_version` | Detects the Gaussian version/revision (works on `.fchk` via a sibling `.log`/`.out`) |
 | `g16_hyperpolar` | Dipole hyperpolarisability (Beta) |
-| `g16_tddft` | TD-DFT excited states |
+| `g16_tddft` | TD-DFT, CIS or EOM-CCSD excited states, with job-step selection in `--Link1--` chains (only the final "Excitation energies" block of each step is read, skipping EOM-CCSD's CIS initial guess and state-specific-PCM iterations) |
 | `g16_split_link1_log` | Splits a `--Link1--` chained log into one log per job; names from `%chk` or from a field value in the title — no G09/G16 distinction, since `--Link1--` chaining is version-independent |
 | `g16_read_all` | Runs the full extraction set in one call, reading the file only once |
 | `g16_restart` | Generates a `.gjf` restart input file from an existing output file |

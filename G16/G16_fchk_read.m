@@ -44,9 +44,24 @@ function data = G16_fchk_read(filename, varargin)
 %       .xyz_bohr     [Nat x 3]     Cartesian coordinates (Bohr)
 %
 %   ── Energies ──────────────────────────────────────────────────────────
-%       .SCF_energy   double        SCF energy (Hartree)
-%       .total_energy double        total energy (Hartree)
+%       .SCF_energy   double        SCF energy (Hartree): HF or DFT reference
+%       .total_energy double        "Total Energy" (Hartree) = energy of the
+%                                   state of interest. For excited-state jobs
+%                                   (TD, CIS, EOM-CCSD) this is the EXCITED
+%                                   state selected by Root= (default S1),
+%                                   NOT the ground state -- use ground_energy
 %       .virial_ratio double        virial ratio (should be ~2)
+%
+%   ── Post-HF energies (Hartree, [] if absent from the file) ─────────────
+%       .MP2_energy   .MP3_energy   .MP4D_energy  .MP4DQ_energy
+%       .MP4SDQ_energy  .MP4SDTQ_energy
+%       .CIS_energy   double        CIS energy of the state of interest
+%       .CC_energy    double        coupled-cluster / QCI ground-state energy
+%                                   ("Cluster Energy", e.g. CCSD)
+%       .ground_energy double       best ground-state energy available:
+%                                   CC > MP4SDTQ > MP4SDQ > MP3 > MP2 > SCF
+%       .ground_method char         which of the above ground_energy is
+%                                   ('CC','MP4SDTQ',...,'SCF')
 %
 %   ── Electronic structure ──────────────────────────────────────────────
 %       .alpha_orb_energies  [Nbasis x 1]   alpha MO energies (Hartree)
@@ -280,12 +295,41 @@ total_energy = read_sec('Total Energy');
 virial       = read_sec('Virial Ratio');
 rms_force    = read_sec('RMS Force');
 
+% Post-HF energies (only present for MP/CC/CIS jobs)
+MP2_energy     = read_sec('MP2 Energy');
+MP3_energy     = read_sec('MP3 Energy');
+MP4D_energy    = read_sec('MP4D Energy');
+MP4DQ_energy   = read_sec('MP4DQ Energy');
+MP4SDQ_energy  = read_sec('MP4SDQ Energy');
+MP4SDTQ_energy = read_sec('MP4SDTQ Energy');
+CIS_energy     = read_sec('CIS Energy');
+CC_energy      = read_sec('Cluster Energy');
+
+% Best ground-state energy: "Total Energy" is the excited state for TD/CIS/EOM
+% jobs, so pick from the ground-state entries instead
+gs_list = {'CC', CC_energy; 'MP4SDTQ', MP4SDTQ_energy; 'MP4SDQ', MP4SDQ_energy; ...
+           'MP3', MP3_energy; 'MP2', MP2_energy; 'SCF', SCF_energy};
+gi = find(~cellfun(@isempty, gs_list(:,2)), 1);
+if isempty(gi)
+    ground_energy = [];  ground_method = '';
+else
+    ground_energy = gs_list{gi,2};  ground_method = gs_list{gi,1};
+end
+
 if verbose
     fprintf('\n── G16_fchk_read: %s ──\n', filename);
     fprintf('  Title  : %s\n', title_line);
     fprintf('  Method : %s  Basis: %s\n', method, basis);
     fprintf('  Nat=%d  Charge=%+d  Mult=%d  Nbasis=%d\n', Nat, charge, mult, Nbasis);
     fprintf('  SCF Energy = %.10f Ha\n', SCF_energy);
+    if ~strcmp(ground_method, 'SCF') && ~isempty(ground_energy)
+        fprintf('  %s Energy = %.10f Ha  (ground state)\n', ground_method, ground_energy);
+    end
+    if ~isempty(total_energy) && ~isempty(ground_energy) && ...
+            abs(total_energy - ground_energy) > 1e-6
+        fprintf('  Total Energy = %.10f Ha  (state of interest, %+.4f eV above ground)\n', ...
+            total_energy, (total_energy - ground_energy) * 27.211386);
+    end
 end
 
 % -------------------------------------------------------------------------
@@ -518,6 +562,17 @@ data.SCF_energy   = SCF_energy;
 data.total_energy = total_energy;
 data.virial_ratio = virial;
 data.rms_force    = rms_force;
+
+data.MP2_energy     = MP2_energy;
+data.MP3_energy     = MP3_energy;
+data.MP4D_energy    = MP4D_energy;
+data.MP4DQ_energy   = MP4DQ_energy;
+data.MP4SDQ_energy  = MP4SDQ_energy;
+data.MP4SDTQ_energy = MP4SDTQ_energy;
+data.CIS_energy     = CIS_energy;
+data.CC_energy      = CC_energy;
+data.ground_energy  = ground_energy;
+data.ground_method  = ground_method;
 
 data.alpha_orb_energies = alpha_orb;
 data.beta_orb_energies  = beta_orb;

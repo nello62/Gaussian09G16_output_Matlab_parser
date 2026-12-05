@@ -6,8 +6,19 @@ function en = G09_energy(filename, varargin)
 %   en = G09_ENERGY(filename, 'step', N)
 %
 %   OUTPUT  struct en with fields (all in Hartree unless stated):
-%       .SCF          SCF energy (Hartree)
+%       .SCF          SCF energy (Hartree): HF or DFT; for post-HF jobs
+%                     this is only the HF reference, see E_elec
 %       .method       method string, e.g. 'RB3LYP'
+%       .MP2 .MP3 .MP4D .MP4DQ .MP4SDQ .MP4SDTQ
+%                     Moller-Plesset energies (Hartree), NaN if absent
+%       .CCSD .CCSD_T .QCISD .QCISD_T
+%                     coupled-cluster / QCI ground-state energies, NaN if absent
+%       .E_elec       best ground-state electronic energy of the selected
+%                     step: CCSD(T) > QCISD(T) > CCSD > QCISD > MP4 > MP3 > MP2 > SCF
+%       .E_elec_method char, which of the above E_elec is (e.g. 'CCSD')
+%                     Post-HF values are taken between the selected SCF Done
+%                     and the next one, so 'step' also selects the --Link1--
+%                     job in multi-step files.
 %       .ZPE_corr     zero-point correction (Hartree)
 %       .U_corr       thermal correction to energy (Hartree)
 %       .H_corr       thermal correction to enthalpy (Hartree)
@@ -52,6 +63,7 @@ end
 % -------------------------------------------------------------------------
 scf_vals    = [];
 scf_methods = {};
+scf_lines   = [];
 
 for k = 1:numel(lines)
     ln = lines{k};
@@ -59,6 +71,7 @@ for k = 1:numel(lines)
     if ~isempty(tok)
         scf_methods{end+1} = tok{1}; %#ok<AGROW>
         scf_vals(end+1)    = str2double(tok{2}); %#ok<AGROW>
+        scf_lines(end+1)   = k;      %#ok<AGROW>
     end
 end
 
@@ -83,6 +96,65 @@ end
 
 SCF    = scf_vals(si);
 method = scf_methods{si};
+
+% -------------------------------------------------------------------------
+% Post-HF energies (MP2/MP3/MP4, CCSD, CCSD(T), QCISD, QCISD(T))
+% -------------------------------------------------------------------------
+% Searched between the selected SCF Done and the next one, so that each
+% step of a multi-step (--Link1--) file gets its own values. Patterns:
+%  E2 =    -0.9665599569D+00 EUMP2 =    -0.24807023776437D+03
+%  E3=       -0.23850439D-01        EUMP3=      -0.24809408820D+03
+%  E4(SDQ)=  -0.79545540D-02        UMP4(SDQ)=  -0.24810204276D+03
+%  Wavefunction amplitudes converged. E(Corr)=     -248.09957436
+%     (despite the label, this is the TOTAL CCSD/QCISD energy)
+%  CCSD(T)= -0.24812345678D+03
+if si < n_scf
+    k_end = scf_lines(si+1) - 1;
+else
+    k_end = numel(lines);
+end
+dnum = @(s) str2double(strrep(strrep(s, 'D', 'E'), 'd', 'e'));
+
+MP2 = NaN; MP3 = NaN; MP4D = NaN; MP4DQ = NaN; MP4SDQ = NaN; MP4SDTQ = NaN;
+CCSD = NaN; CCSD_T = NaN; QCISD = NaN; QCISD_T = NaN;
+cc_kind = 'CCSD';
+for k = scf_lines(si) : k_end
+    ln = lines{k};
+    if contains(ln, 'Coupled Cluster theory'),          cc_kind = 'CCSD';  continue; end
+    if contains(ln, 'Quadratic Configuration Interaction'), cc_kind = 'QCISD'; continue; end
+
+    tok = regexp(ln, 'EUMP2\s*=\s*([-\d.DdEe+]+)', 'tokens', 'once');
+    if ~isempty(tok), MP2 = dnum(tok{1}); continue; end
+    tok = regexp(ln, 'EUMP3\s*=\s*([-\d.DdEe+]+)', 'tokens', 'once');
+    if ~isempty(tok), MP3 = dnum(tok{1}); continue; end
+    tok = regexp(ln, 'UMP4\((D|DQ|SDQ|SDTQ)\)\s*=\s*([-\d.DdEe+]+)', 'tokens', 'once');
+    if ~isempty(tok)
+        switch tok{1}
+            case 'D',    MP4D    = dnum(tok{2});
+            case 'DQ',   MP4DQ   = dnum(tok{2});
+            case 'SDQ',  MP4SDQ  = dnum(tok{2});
+            case 'SDTQ', MP4SDTQ = dnum(tok{2});
+        end
+        continue
+    end
+    tok = regexp(ln, 'Wavefunction amplitudes converged\.\s+E\(Corr\)\s*=\s*([-\d.]+)', 'tokens', 'once');
+    if ~isempty(tok)
+        if strcmp(cc_kind, 'QCISD'), QCISD = str2double(tok{1});
+        else,                         CCSD  = str2double(tok{1}); end
+        continue
+    end
+    tok = regexp(ln, '^\s*CCSD\(T\)\s*=\s*([-\d.DdEe+]+)', 'tokens', 'once');
+    if ~isempty(tok), CCSD_T = dnum(tok{1}); continue; end
+    tok = regexp(ln, '^\s*QCISD\(T\)\s*=\s*([-\d.DdEe+]+)', 'tokens', 'once');
+    if ~isempty(tok), QCISD_T = dnum(tok{1}); continue; end
+end
+
+% Best electronic energy of the ground state for this step
+best = {'CCSD(T)', CCSD_T; 'QCISD(T)', QCISD_T; 'CCSD', CCSD; 'QCISD', QCISD; ...
+        'MP4SDTQ', MP4SDTQ; 'MP4SDQ', MP4SDQ; 'MP3', MP3; 'MP2', MP2; 'SCF', SCF};
+bi = find(~isnan(cell2mat(best(:,2))), 1);
+E_elec        = best{bi,2};
+E_elec_method = best{bi,1};
 
 % -------------------------------------------------------------------------
 % Thermochemistry (last occurrence — identical format to G16)
@@ -134,6 +206,18 @@ end
 
 en.SCF        = SCF;
 en.method     = method;
+en.MP2        = MP2;
+en.MP3        = MP3;
+en.MP4D       = MP4D;
+en.MP4DQ      = MP4DQ;
+en.MP4SDQ     = MP4SDQ;
+en.MP4SDTQ    = MP4SDTQ;
+en.CCSD       = CCSD;
+en.CCSD_T     = CCSD_T;
+en.QCISD      = QCISD;
+en.QCISD_T    = QCISD_T;
+en.E_elec        = E_elec;
+en.E_elec_method = E_elec_method;
 en.ZPE_corr   = ZPE_corr;
 en.U_corr     = U_corr;
 en.H_corr     = H_corr;
@@ -153,6 +237,13 @@ en.filename   = filename;
 fprintf('\n── G09_energy: %s ──\n', filename);
 fprintf('  Method : %s\n', method);
 fprintf('  SCF    : %+.8f  Ha\n', SCF);
+post = {'MP2', MP2; 'MP3', MP3; 'MP4SDQ', MP4SDQ; 'MP4SDTQ', MP4SDTQ; ...
+        'QCISD', QCISD; 'QCISD(T)', QCISD_T; 'CCSD', CCSD; 'CCSD(T)', CCSD_T};
+for ip = 1:size(post,1)
+    if ~isnan(post{ip,2})
+        fprintf('  %-7s: %+.8f  Ha\n', post{ip,1}, post{ip,2});
+    end
+end
 if has_thermo
     fprintf('  ZPE    : %+.8f  Ha  (%.2f kJ/mol)\n', ZPE_corr, ZPE_kJ);
     fprintf('  H      : %+.8f  Ha\n', H_tot);

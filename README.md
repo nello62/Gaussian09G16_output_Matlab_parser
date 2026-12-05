@@ -67,7 +67,7 @@ installed on your machine (returns a `table`, filterable by description).
 |---|---|
 | `G_read_input` *(shared, no G09_/G16_ prefix)* | Reads a Gaussian **input** file (`.gjf`/`.com`/`.in`): link0 commands, route, title, charge/multiplicity, and starting geometry — output struct is compatible with `draw_molecule`/`get_bond_length` |
 | `structure` | Molecular geometry (symbols, xyz, atom count) |
-| `energy` | SCF energy and thermochemistry (ZPE, H, G, S, ...) |
+| `energy` | SCF energy and thermochemistry (ZPE, H, G, S, ...); also reads post-HF correlation energies (MP2-MP4, CCSD/CCSD(T), QCISD/QCISD(T)) when present, with the best available ground-state electronic energy in `E_elec` |
 | `charges` | Mulliken/APT atomic charges, optional dipole moment overlay |
 | `dipole_polar` | Dipole moment and (static/dynamic) polarisability |
 | `nmodes` | Vibrational normal-mode displacement vectors |
@@ -82,12 +82,12 @@ installed on your machine (returns a `table`, filterable by description).
 | `gaussian_version` | Detects the Gaussian version/revision that produced the file (works on `.fchk` via a sibling `.log`/`.out`) |
 | `read_all` | Runs the full extraction set in one call, reading the file only once |
 | `batch_read_all` | Runs `read_all` (+ `orbital_energies`) over every `.log`/`.out` file in a folder and aggregates the key results into one summary table; per-file failures are recorded, not fatal |
-| `fchk_read` | Reads a Gaussian formatted checkpoint (`.fchk`) file — works on both G09 and G16 `.fchk` files regardless of which toolbox folder is used, since the format does not depend on the Gaussian version |
+| `fchk_read` | Reads a Gaussian formatted checkpoint (`.fchk`) file — works on both G09 and G16 `.fchk` files regardless of which toolbox folder is used, since the format does not depend on the Gaussian version; also reads post-HF energies (MP2-MP4, CIS, coupled-cluster/QCI) when present, with the best available ground-state energy in `ground_energy` (`total_energy` is the *state of interest*, which for TD/CIS/EOM-CCSD jobs is an excited state, not the ground state) |
 | `charges_fchk` | Visualises charges from a `fchk_read` struct |
 | `G_spectra_nm` *(shared, no G09_/G16_ prefix)* | Builds Lorentzian-broadened IR/Raman spectra directly from an `nm` struct (from `nmodes`, or the `.nm` field of `fchk_read`) — same parameters/output as `spectra`, without needing the source `.log`/`.out` file |
 | `restart` | Generates a `.gjf` restart input file from an existing output file |
 | `hyperpolar` *(G16 only)* | Dipole hyperpolarisability (Beta) |
-| `tddft` *(G16 only)* | TD-DFT excited states |
+| `tddft` *(G16 only)* | TD-DFT, CIS or EOM-CCSD excited states, with job-step selection in `--Link1--` chains (only the final "Excitation energies" block of each step is read, skipping EOM-CCSD's CIS initial guess and state-specific-PCM iterations) |
 | `td_plot` *(G16 only)* | TD-DFT/CIS excited states with dominant orbital excitations (H/L labels), job selection in `--Link1--` chains, singlet/triplet separation, stick + Gaussian-broadened spectrum |
 | `td_levels` *(G16 only)* | Kohn–Sham orbital-level diagram with arrows for the dominant excitations of selected states (companion to `td_plot`) |
 | `scan_profile` | Reads a relaxed/constrained scan (one output file per point): coordinate (bond, angle or dihedral), SCF energy and `<S^2>`, with optional overlay series (e.g. broken-symmetry energies). Companion `plot_scan_profile` redraws the profile from the saved struct/file without re-reading the outputs. Also available from Python (`g16_scan_profile`/`g16_plot_scan_profile`) |
